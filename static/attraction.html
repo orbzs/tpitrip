@@ -11,7 +11,7 @@
       <div class="nav">
         <a class="nav__title bold" href="/">台北一日遊</a>
         <div class="nav__links">
-          <a class="links__link medium" href="#">預定行程</a>
+          <a class="links__link medium" href="#" id="nav-booking">預定行程</a>
           <a class="links__link medium" href="#" id="login">登入/註冊</a>
         </div>
       </div>
@@ -46,10 +46,10 @@
                     <input
                       type="radio"
                       name="time"
-                      id="noon"
+                      id="morning"
                       class="time__item__radio"
                       checked
-                    /><label for="noon" class="medium">上半天</label>
+                    /><label for="morning" class="medium">上半天</label>
                   </div>
                   <div class="time__item">
                     <input
@@ -165,6 +165,10 @@
 
         initAuthDialog();
         initAuthStatus();
+
+        initBookingNav();
+
+        initCreateBooking();
       });
 
       function getAttractionIdFromPath() {
@@ -342,7 +346,7 @@
 
       // Part 3-3: Time Selection
       function initTimeSelectionPricing() {
-        const noonRadio = document.querySelector("#noon");
+        const noonRadio = document.querySelector("#morning");
         const afternoonRadio = document.querySelector("#afternoon");
         const priceEl = document.querySelector(".price");
 
@@ -571,6 +575,128 @@
             }
           } catch {
             showAuthMsg("signin", "系統錯誤，請稍後再試");
+          }
+        });
+      }
+    </script>
+    <script>
+      // Part 5-3: Booking Text in Navigation Bar
+      function initBookingNav() {
+        const bookingLink = document.querySelector("#nav-booking");
+        const loginBtn = document.querySelector("#login");
+        if (!bookingLink || !loginBtn) return;
+
+        bookingLink.addEventListener("click", async (e) => {
+          e.preventDefault();
+
+          const token = localStorage.getItem("token");
+
+          if (!token) {
+            loginBtn.click();
+            return;
+          }
+
+          try {
+            const res = await fetch("/api/user/auth", {
+              method: "GET",
+              headers: {
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+            });
+
+            const result = await res.json();
+
+            if (!res.ok || !result || result.data === null) {
+              localStorage.removeItem("token");
+              loginBtn.click();
+              return;
+            }
+
+            window.location.href = "/booking";
+          } catch (err) {
+            console.error("Booking nav auth check failed:", err);
+            loginBtn.click();
+          }
+        });
+      }
+    </script>
+    <script>
+      // Part 5-4: Create a Booking
+      function initCreateBooking() {
+        const form = document.querySelector(".card__form");
+        const loginBtn = document.querySelector("#login");
+        const dateInput = document.querySelector(".date__input");
+        const morningRadio = document.querySelector("#morning");
+        const afternoonRadio = document.querySelector("#afternoon");
+
+        if (
+          !form ||
+          !loginBtn ||
+          !dateInput ||
+          !morningRadio ||
+          !afternoonRadio
+        )
+          return;
+
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+
+          const token = localStorage.getItem("token");
+          if (!token) {
+            loginBtn.click();
+            return;
+          }
+
+          const attractionId = getAttractionIdFromPath();
+          if (!attractionId) {
+            console.error("Invalid attractionId");
+            return;
+          }
+
+          const date = (dateInput.value || "").trim();
+          if (!date) {
+            alert("請選擇日期");
+            return;
+          }
+
+          const time = morningRadio.checked ? "morning" : "afternoon";
+
+          const price = time === "morning" ? 2000 : 2500;
+
+          try {
+            const res = await fetch("/api/booking", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                attractionId,
+                date,
+                time,
+                price,
+              }),
+            });
+
+            const result = await res.json().catch(() => null);
+
+            if (res.status === 403) {
+              localStorage.removeItem("token");
+              loginBtn.click();
+              return;
+            }
+
+            if (!res.ok || !result || !result.ok) {
+              alert((result && result.message) || "預訂失敗，請稍後再試");
+              return;
+            }
+
+            window.location.href = "/booking";
+          } catch (err) {
+            console.error("Create booking failed:", err);
+            alert("系統錯誤，請稍後再試");
           }
         });
       }

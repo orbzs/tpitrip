@@ -12,8 +12,8 @@ import jwt
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
-from pydantic import BaseModel, EmailStr
-
+from pydantic import BaseModel, EmailStr, Field
+from datetime import date as Date
 
 SECRET_KEY = "7055ee2f868069730fb6f4e9feb28b80715528b9dcf56e2c799781f728086f92"
 ALGORITHM = "HS256"
@@ -35,6 +35,12 @@ class UserPublic(BaseModel):
     id: int
     name: str
     email: EmailStr
+
+class BookingCreate(BaseModel):
+    attractionId: int = Field(..., gt=0)
+    date: Date
+    time: str
+    price: int = Field(..., ge=0)
 
 password_hasher = PasswordHash.recommended()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
@@ -129,6 +135,85 @@ def db_create_user(name: str, email: str, password_hash: str):
     finally:
         cursor.close()
         conn.close()
+
+# 5-1
+def db_get_booking_by_member_id(member_id: int):
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor(dictionary=True)
+        sql = """
+            SELECT
+                b.attraction_id,
+                b.date,
+                b.time,
+                b.price,
+                a.name AS attraction_name,
+                a.address AS attraction_address,
+                (
+                    SELECT i.image_url
+                    FROM images i
+                    WHERE i.attraction_id = a.id
+                    ORDER BY i.id ASC
+                    LIMIT 1
+                ) AS attraction_image
+            FROM booking b
+            JOIN attractions a ON a.id = b.attraction_id
+            WHERE b.member_id = %s
+            LIMIT 1
+        """
+        cursor.execute(sql, (member_id,))
+        return cursor.fetchone()
+    finally:
+        if cursor: cursor.close()
+        conn.close()
+
+def db_upsert_booking(member_id: int, attraction_id: int, date_value, time_value: str, price: int):
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        sql = """
+            INSERT INTO booking (member_id, attraction_id, date, time, price)
+            VALUES (%s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+                attraction_id = VALUES(attraction_id),
+                date = VALUES(date),
+                time = VALUES(time),
+                price = VALUES(price)
+        """
+        cursor.execute(sql, (member_id, attraction_id, date_value, time_value, price))
+        conn.commit()
+    finally:
+        if cursor: cursor.close()
+        conn.close()
+
+
+def db_delete_booking(member_id: int) -> int:
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        sql = "DELETE FROM booking WHERE member_id = %s"
+        cursor.execute(sql, (member_id,))
+        conn.commit()
+        return cursor.rowcount
+    finally:
+        if cursor: cursor.close()
+        conn.close()
+
+
+def db_attraction_exists(attraction_id: int) -> bool:
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT 1 FROM attractions WHERE id=%s LIMIT 1", (attraction_id,))
+        return cursor.fetchone() is not None
+    finally:
+        if cursor: cursor.close()
+        conn.close()
+
 
 def create_access_token(*, user_id: int, expires_delta: Optional[timedelta] = None):
     now = datetime.now(timezone.utc)
@@ -411,9 +496,72 @@ async def mrts():
         cursor.close()
         con.close()
 
+# booking
+@app.get("/api/booking")
+async def get_booking(
+    current_user: Annotated[Optional[dict], Depends(get_current_user_optional)]
+):
+    if not current_user:
+        raise HTTPException(status_code=403, detail="未登入系統，拒絕存取")
+
+    row = db_get_booking_by_member_id(current_user["id"])
+    if not row:
+        return {"data": None}
+
+    return {
+        "data": {
+            "attraction": {
+                "id": row["attraction_id"],
+                "name": row["attraction_name"],
+                "address": row["attraction_address"],
+                "image": row["attraction_image"],
+            },
+            "date": row["date"].isoformat() if row["date"] else None,
+            "time": row["time"],
+            "price": row["price"],
+        }
+    }
+
+@app.post("/api/booking")
+async def create_or_replace_booking(
+    payload: BookingCreate,
+    current_user: Annotated[Optional[dict], Depends(get_current_user_optional)]
+):
+    if not current_user:
+        raise HTTPException(status_code=403, detail="未登入系統，拒絕存取")
+
+    if payload.time not in ("morning", "afternoon"):
+        raise HTTPException(status_code=400, detail="預定時間欄位不正確")
+
+    if not db_attraction_exists(payload.attractionId):
+        raise HTTPException(status_code=400, detail="景點不存在")
+
+    try:
+        db_upsert_booking(
+            member_id=current_user["id"],
+            attraction_id=payload.attractionId,
+            date_value=payload.date,
+            time_value=payload.time,
+            price=payload.price,
+        )
+        return {"ok": True}
+    except Exception:
+        raise HTTPException(status_code=400, detail="建立失敗")
+
+@app.delete("/api/booking")
+async def delete_booking(
+    current_user: Annotated[Optional[dict], Depends(get_current_user_optional)]
+):
+    if not current_user:
+        raise HTTPException(status_code=403, detail="未登入系統，拒絕存取")
+
+    db_delete_booking(current_user["id"])
+    return {"ok": True}
+
+
 # error handle
 @app.exception_handler(HTTPException)
-async def exeption_handler(request:Request, exc:Exception):
+async def exception_handler(request:Request, exc:HTTPException):
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -423,7 +571,7 @@ async def exeption_handler(request:Request, exc:Exception):
     )
 
 @app.exception_handler(RequestValidationError)
-async def exeption_handler(request:Request, exc:RequestValidationError):  
+async def exception_handler(request:Request, exc:RequestValidationError):  
     # print(exc.errors()) 
     return JSONResponse(
        status_code=400,

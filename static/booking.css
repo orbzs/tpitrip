@@ -135,9 +135,14 @@
   color: #ffffff;
   background-color: #448899;
   border-radius: 5px;
+  cursor: pointer;
 }
 
 input {
+  border: 1px solid #cccccc;
+  border-radius: 5px;
+  height: 38px;
+  width: 200px;
   border: 1px solid #cccccc;
   border-radius: 5px;
 }
@@ -255,4 +260,28 @@ footer {
 .authmsg {
   width: 310px;
   text-align: center;
+}
+
+.form-group {
+  display: flex;
+  align-items: center;
+}
+.form-control {
+  border: 1px solid #cccccc;
+  border-radius: 5px;
+  height: 38px;
+  width: 200px;
+  border: 1px solid #cccccc;
+  border-radius: 5px;
+}
+
+.order-number {
+  height: 300px;
+  font-size: 19px;
+  text-align: center;
+  display: flex;
+  gap: 20px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
 }

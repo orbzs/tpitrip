@@ -15,6 +15,25 @@ from pwdlib import PasswordHash
 from pydantic import BaseModel, EmailStr, Field
 from datetime import date as Date
 
+import random
+import httpx
+
+TAPPAY_PARTNER_KEY = "partner_Tz9e1KNqzhFb2W1aJaAgR2k99p0XSJv8HbiDmOq3PNlQbnNsW4wXvNg8"
+TAPPAY_MERCHANT_ID = "icpay_CTBC"
+TAPPAY_ENV = "sandbox"
+
+TAPPAY_PAY_BY_PRIME_URL = (
+    "https://sandbox.tappaysdk.com/tpc/payment/pay-by-prime"
+    if TAPPAY_ENV == "sandbox"
+    else "https://prod.tappaysdk.com/tpc/payment/pay-by-prime"
+)
+
+def gen_order_number() -> str:
+    ts = datetime.now().strftime("%Y%m%d%H%M%S")
+    rnd = f"{random.randint(0, 999999):06d}"
+    return ts + rnd
+
+
 SECRET_KEY = "7055ee2f868069730fb6f4e9feb28b80715528b9dcf56e2c799781f728086f92"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_DAYS = 7
@@ -41,6 +60,33 @@ class BookingCreate(BaseModel):
     date: Date
     time: str
     price: int = Field(..., ge=0)
+
+# 6-3
+class OrderAttraction(BaseModel):
+    id: int
+    name: str
+    address: str
+    image: str
+
+class OrderTrip(BaseModel):
+    attraction: OrderAttraction
+    date: Date
+    time: str
+
+class OrderContact(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+
+class OrderInfo(BaseModel):
+    price: int = Field(..., ge=0)
+    trip: OrderTrip
+    contact: OrderContact
+
+class OrderCreateRequest(BaseModel):
+    prime: str = Field(..., min_length=1)
+    order: OrderInfo
+
 
 password_hasher = PasswordHash.recommended()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
@@ -254,6 +300,147 @@ async def get_current_user_optional(request: Request):
 
     user = db_get_user_by_id(user_id)
     return user
+
+# 6-3
+import json
+
+async def tappay_pay_by_prime(prime: str, amount: int, details: str, cardholder: dict):
+    if not TAPPAY_PARTNER_KEY or not TAPPAY_MERCHANT_ID:
+        raise ValueError("TapPay key not configured")
+
+    payload = {
+        "partner_key": TAPPAY_PARTNER_KEY,
+        "prime": prime,
+        "amount": amount,
+        "merchant_id": TAPPAY_MERCHANT_ID,
+        "details": details,
+        "cardholder": cardholder
+    }
+
+    headers = {
+        "content-type": "application/json",
+        "x-api-key": TAPPAY_PARTNER_KEY
+    }
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        r = await client.post(TAPPAY_PAY_BY_PRIME_URL, headers=headers, json=payload)
+        data = r.json()
+        return r.status_code, data
+
+
+def db_insert_order(
+    member_id: int,
+    order_number: str,
+    price: int,
+    attraction_id: int,
+    attraction_name: str,
+    attraction_address: str,
+    attraction_image: str,
+    trip_date,
+    trip_time: str,
+    contact_name: str,
+    contact_email: str,
+    contact_phone: str,
+    status: int = 0,
+):
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        sql = """
+            INSERT INTO orders
+            (order_number, member_id, price,
+             attraction_id, attraction_name, attraction_address, attraction_image,
+             trip_date, trip_time,
+             contact_name, contact_email, contact_phone,
+             status)
+            VALUES
+            (%s, %s, %s,
+             %s, %s, %s, %s,
+             %s, %s,
+             %s, %s, %s,
+             %s)
+        """
+        cursor.execute(sql, (
+            order_number, member_id, price,
+            attraction_id, attraction_name, attraction_address, attraction_image,
+            trip_date, trip_time,
+            contact_name, contact_email, contact_phone,
+            status
+        ))
+        conn.commit()
+    finally:
+        if cursor: cursor.close()
+        conn.close()
+
+def db_update_order_status(order_number: str, status: int):
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE orders SET status=%s WHERE order_number=%s",
+            (status, order_number)
+        )
+        conn.commit()
+    finally:
+        if cursor: cursor.close()
+        conn.close()
+
+def db_insert_payment(
+    order_number: str,
+    status: int,
+    message: str,
+    rec_trade_id: Optional[str] = None,
+    auth_code: Optional[str] = None,
+    bank_transaction_id: Optional[str] = None,
+    raw_response = None
+):
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        sql = """
+            INSERT INTO payments
+            (order_number, status, message, rec_trade_id, auth_code, bank_transaction_id, raw_response)
+            VALUES
+            (%s, %s, %s, %s, %s, %s, %s)
+        """
+        cursor.execute(sql, (
+            order_number,
+            status,
+            message,
+            rec_trade_id,
+            auth_code,
+            bank_transaction_id,
+            raw_response
+        ))
+        conn.commit()
+    finally:
+        if cursor: cursor.close()
+        conn.close()
+
+def db_get_order_by_number(member_id: int, order_number: str):
+    conn = cnxpool.get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor(dictionary=True)
+        sql = """
+            SELECT
+              order_number, price,
+              attraction_id, attraction_name, attraction_address, attraction_image,
+              trip_date, trip_time,
+              contact_name, contact_email, contact_phone,
+              status
+            FROM orders
+            WHERE member_id=%s AND order_number=%s
+            LIMIT 1
+        """
+        cursor.execute(sql, (member_id, order_number))
+        return cursor.fetchone()
+    finally:
+        if cursor: cursor.close()
+        conn.close()
 
 
 @app.post("/api/user")
@@ -557,6 +744,163 @@ async def delete_booking(
 
     db_delete_booking(current_user["id"])
     return {"ok": True}
+
+@app.post("/api/orders")
+async def create_order_and_pay(
+    payload: OrderCreateRequest,
+    current_user: Annotated[Optional[dict], Depends(get_current_user_optional)]
+):
+    if not current_user:
+        raise HTTPException(status_code=403, detail="未登入系統，拒絕存取")
+
+    # data from db
+    booking_row = db_get_booking_by_member_id(current_user["id"])
+    if not booking_row:
+        raise HTTPException(status_code=400, detail="沒有預定行程")
+
+    
+    order_number = gen_order_number()
+    price = booking_row["price"]
+
+    trip_date = booking_row["date"]
+    trip_time = booking_row["time"]
+
+    attraction_id = booking_row["attraction_id"]
+    attraction_name = booking_row["attraction_name"]
+    attraction_address = booking_row["attraction_address"]
+    attraction_image = booking_row["attraction_image"]
+
+    contact_name = payload.order.contact.name
+    contact_email = str(payload.order.contact.email)
+    contact_phone = payload.order.contact.phone
+
+    # new unpaid order
+    try:
+        db_insert_order(
+            member_id=current_user["id"],
+            order_number=order_number,
+            price=price,
+            attraction_id=attraction_id,
+            attraction_name=attraction_name,
+            attraction_address=attraction_address,
+            attraction_image=attraction_image,
+            trip_date=trip_date,
+            trip_time=trip_time,
+            contact_name=contact_name,
+            contact_email=contact_email,
+            contact_phone=contact_phone,
+            status=0
+        )
+    except Exception:
+        raise HTTPException(status_code=500, detail="建立訂單失敗")
+
+    # TapPay
+    tappay_status = 1
+    tappay_msg = "付款失敗"
+    raw = None
+    rec_trade_id = None
+    auth_code = None
+    bank_transaction_id = None
+
+    try:
+        http_status, resp = await tappay_pay_by_prime(
+            prime=payload.prime,
+            amount=price,
+            details=f"Taipei Day Trip Order {order_number}",
+            cardholder={
+                "phone_number": contact_phone,
+                "name": contact_name,
+                "email": contact_email
+            }
+        )
+        raw = json.dumps(resp, ensure_ascii=False)
+
+        # TapPay success, status == 0
+        tappay_status = int(resp.get("status", 1))
+        tappay_msg = resp.get("msg") or ("付款成功" if tappay_status == 0 else "付款失敗")
+
+        rec_trade_id = resp.get("rec_trade_id")
+        auth_code = (resp.get("auth_code") or None)
+        bank_transaction_id = (resp.get("bank_transaction_id") or None)
+
+    except Exception as e:
+        raw = json.dumps({"error": str(e)}, ensure_ascii=False)
+
+    try:
+        db_insert_payment(
+            order_number=order_number,
+            status=tappay_status,
+            message=tappay_msg,
+            rec_trade_id=rec_trade_id,
+            auth_code=auth_code,
+            bank_transaction_id=bank_transaction_id,
+            raw_response=raw
+        )
+    except Exception:
+        raise HTTPException(status_code=500, detail="付款紀錄寫入失敗")
+
+    # order status
+    try:
+        if tappay_status == 0:
+            db_update_order_status(order_number, 1)
+            db_delete_booking(current_user["id"])
+            return {
+                "data": {
+                    "number": order_number,
+                    "payment": {
+                        "status": 0,
+                        "message": "付款成功"
+                    }
+                }
+            }
+        else:
+            db_update_order_status(order_number, 0)
+            return {
+                "data": {
+                    "number": order_number,
+                    "payment": {
+                        "status": tappay_status,
+                        "message": "付款失敗"
+                    }
+                }
+            }
+    except Exception:
+        raise HTTPException(status_code=500, detail="訂單狀態更新失敗")
+
+@app.get("/api/order/{orderNumber}")
+async def get_order(
+    orderNumber: str,
+    current_user: Annotated[Optional[dict], Depends(get_current_user_optional)]
+):
+    if not current_user:
+        raise HTTPException(status_code=403, detail="未登入系統，拒絕存取")
+
+    row = db_get_order_by_number(current_user["id"], orderNumber)
+    if not row:
+        raise HTTPException(status_code=400, detail="查無此訂單")
+
+    return {
+        "data": {
+            "number": row["order_number"],
+            "price": row["price"],
+            "trip": {
+                "attraction": {
+                    "id": row["attraction_id"],
+                    "name": row["attraction_name"],
+                    "address": row["attraction_address"],
+                    "image": row["attraction_image"],
+                },
+                "date": row["trip_date"].isoformat() if row["trip_date"] else None,
+                "time": row["trip_time"],
+            },
+            "contact": {
+                "name": row["contact_name"],
+                "email": row["contact_email"],
+                "phone": row["contact_phone"],
+            },
+            "status": row["status"]
+        }
+    }
 
 
 # error handle

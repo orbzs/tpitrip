@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -93,29 +93,24 @@
           <div class="cardinfo">
             <div class="cardinfo__title bold">信用卡付款資訊</div>
             <div class="cardinfo__form">
-              <div>
-                卡片號碼：<input
-                  type="password"
-                  placeholder="**** **** **** ****"
-                  id="card-number"
-                  name="cardNumber"
-                />
+              <div class="form-group card-number-group">
+                <label for="card-number" class="control-label"
+                  ><span id="cardtype"></span>卡片號碼：</label
+                >
+                <div class="form-control card-number"></div>
               </div>
-              <div>
-                過期時間：<input
-                  type="text"
-                  placeholder="MM/YY"
-                  id="card-exp"
-                  name="cardExp"
-                />
+              <div class="form-group expiration-date-group">
+                <label for="expiration-date" class="control-label"
+                  >過期時間：</label
+                >
+                <div
+                  class="form-control expiration-date"
+                  id="tappay-expiration-date"
+                ></div>
               </div>
-              <div>
-                驗證密碼：<input
-                  type="text"
-                  placeholder="CVV"
-                  id="card-cvv"
-                  name="cardCvv"
-                />
+              <div class="form-group ccv-group">
+                <label for="ccv" class="control-label">驗證密碼：</label>
+                <div class="form-control ccv"></div>
               </div>
             </div>
           </div>
@@ -195,6 +190,12 @@
     </div>
     <div class="overlay" id="overlay"></div>
 
+    <script
+      src="https://js.tappaysdk.com/sdk/tpdirect/v5.24.0"
+      integrity="sha256-cwVPPHf/jIcrQKgj0jg9XvwbZmTSVpH66BodGb9Ylcg="
+      crossorigin="anonymous"
+    ></script>
+
     <script>
       document.addEventListener("DOMContentLoaded", () => {
         initAuthDialog();
@@ -203,10 +204,240 @@
         initBookingNav();
 
         initBookingPage(); // Part 5-5
-        initPaymentForm(); // form submit + exp format
-        initCardExpFormatter(); // MM/YY
+        // check if TapPay SDK loaded
+        if (typeof TPDirect === "undefined") {
+          console.error("TPDirect is undefined. TapPay SDK not loaded.");
+          return;
+        }
+
+        //
+        const elCardNumber = document.querySelector(
+          ".form-control.card-number",
+        );
+        const elExp = document.getElementById("tappay-expiration-date");
+        const elCcv = document.querySelector(".form-control.ccv");
+
+        if (!elCardNumber || !elExp || !elCcv) {
+          console.error("TapPay fields mount point not found.", {
+            cardNumber: !!elCardNumber,
+            expirationDate: !!elExp,
+            ccv: !!elCcv,
+          });
+          return;
+        }
+
+        // SDK setup
+        TPDirect.setupSDK(
+          166554,
+          "app_Pn9qnVueim56l3ki87T6G3zICKuNY7bJsYAilfwgcWVlUNhscGl866dxC198",
+          "sandbox",
+        );
+
+        TPDirect.card.setup({
+          fields: {
+            number: {
+              element: elCardNumber,
+              placeholder: "**** **** **** ****",
+            },
+            expirationDate: { element: elExp, placeholder: "MM / YY" },
+            ccv: { element: elCcv, placeholder: "CCV" },
+          },
+          // cardholder: {
+          //   name_en: { element: elName, placeholder: "Name" },
+          //   email: { element: elEmail, placeholder: "Email" },
+          //   phone: { number: { element: elPhone, placeholder: "912345678" } },
+          // },
+          styles: {
+            input: { color: "gray" },
+            ":focus": { color: "black" },
+            ".valid": { color: "green" },
+            ".invalid": { color: "red" },
+          },
+          isMaskCreditCardNumber: true,
+          maskCreditCardNumberRange: { beginIndex: 6, endIndex: 11 },
+        });
+
+        // onUpdate
+        TPDirect.card.onUpdate((update) => {
+          const submitBtn = document.querySelector(
+            '#payment-form button[type="submit"]',
+          );
+          if (submitBtn) submitBtn.disabled = !update.canGetPrime;
+
+          const cardtypeEl = document.getElementById("cardtype");
+          if (cardtypeEl) {
+            cardtypeEl.textContent =
+              update.cardType === "unknown" ? "" : update.cardType;
+          }
+
+          toggleGroup(".card-number-group", update.status.number);
+          toggleGroup(".expiration-date-group", update.status.expiry);
+          toggleGroup(".ccv-group", update.status.ccv);
+        });
+
+        function toggleGroup(selector, status) {
+          const el = document.querySelector(selector);
+          if (!el) return;
+          el.classList.remove("has-error", "has-success");
+          if (status === 2) el.classList.add("has-error");
+          if (status === 0) el.classList.add("has-success");
+        }
+
+        // submit
+        const form = document.getElementById("payment-form");
+        if (form) {
+          form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            forceBlurIos();
+            const tappayStatus = TPDirect.card.getTappayFieldsStatus();
+            if (!tappayStatus.canGetPrime) {
+              alert("信用卡資訊尚未填寫完成或格式不正確");
+              return;
+            }
+
+            TPDirect.card.getPrime(async (result) => {
+              if (result.status !== 0) {
+                alert("get prime error: " + result.msg);
+                return;
+              }
+
+              const prime = result.card.prime;
+              const token = getTokenOrRedirect();
+              if (!token) return;
+
+              // contact info
+              const contactName = document
+                .querySelector("#contact-name")
+                ?.value.trim();
+              const contactEmail = document
+                .querySelector("#contact-email")
+                ?.value.trim();
+              const contactPhone = document
+                .querySelector("#contact-phone")
+                ?.value.trim();
+
+              if (!contactName) {
+                alert("請輸入聯絡姓名");
+                return;
+              }
+              if (!contactEmail) {
+                alert("請輸入聯絡信箱");
+                return;
+              }
+              if (!contactPhone) {
+                alert("請輸入手機號碼");
+                return;
+              }
+
+              // attraction info
+              const priceText = document
+                .querySelector("#total-price")
+                ?.textContent?.trim();
+              const price = Number(priceText);
+
+              const attractionId = Number(
+                document.querySelector(".bookinfo")?.dataset?.attractionId ||
+                  "0",
+              );
+              const attractionName =
+                document.querySelector("#name")?.textContent?.trim() || "";
+              const attractionAddress =
+                document.querySelector("#address")?.textContent?.trim() || "";
+              const attractionImage = (
+                document.querySelector(".info__img")?.style?.backgroundImage ||
+                ""
+              )
+                .replace(/^url\(["']?/, "")
+                .replace(/["']?\)$/, "");
+
+              const tripDate =
+                document.querySelector("#date")?.textContent?.trim() || "";
+              const tripTimeRaw =
+                document.querySelector("#time")?.textContent?.trim() || "";
+              const tripTime = tripTimeRaw;
+
+              if (!Number.isFinite(price)) {
+                alert("價格資訊異常，請重新整理頁面");
+                return;
+              }
+              if (!tripDate) {
+                alert("日期資訊異常，請重新整理頁面");
+                return;
+              }
+
+              const payload = {
+                prime,
+                order: {
+                  price,
+                  trip: {
+                    attraction: {
+                      id: attractionId,
+                      name: attractionName,
+                      address: attractionAddress,
+                      image: attractionImage,
+                    },
+                    date: tripDate,
+                    time: tripTime,
+                  },
+                  contact: {
+                    name: contactName,
+                    email: contactEmail,
+                    phone: contactPhone,
+                  },
+                },
+              };
+
+              // submit order
+              try {
+                // disable submit
+                const submitBtn = document.querySelector(
+                  '#payment-form button[type="submit"]',
+                );
+                if (submitBtn) submitBtn.disabled = true;
+
+                const res = await fetch("/api/orders", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json",
+                    Authorization: `Bearer ${token}`,
+                  },
+                  body: JSON.stringify(payload),
+                });
+
+                const data = await res.json().catch(() => null);
+
+                if (!res.ok) {
+                  alert((data && data.message) || "建立訂單失敗，請稍後再試");
+                  if (submitBtn) submitBtn.disabled = false;
+                  return;
+                }
+
+                const orderNumber = data?.data?.number;
+                const payStatus = data?.data?.payment?.status;
+
+                if (!orderNumber) {
+                  alert("訂單建立完成但未取得訂單編號，請稍後到訂單查詢確認");
+                  if (submitBtn) submitBtn.disabled = false;
+                  return;
+                }
+
+                // window location: /thankyou
+                window.location.href = `/thankyou?number=${encodeURIComponent(orderNumber)}`;
+              } catch (err) {
+                console.error("POST /api/orders failed:", err);
+                alert("系統錯誤，請稍後再試");
+                const submitBtn = document.querySelector(
+                  '#payment-form button[type="submit"]',
+                );
+                if (submitBtn) submitBtn.disabled = false;
+              }
+            });
+          });
+        }
       });
     </script>
+
     <script>
       // Part 4-3: User Sign-In Status Checking Procedure
       async function initAuthStatus() {
@@ -564,10 +795,20 @@
         setText("#name", data.attraction?.name || "");
         setText("#date", data.date || "");
         setText("#address", data.attraction?.address || "");
+        setText("#time", data.time || "");
         setText("#price", String(data.price ?? ""));
+        document.querySelector(".bookinfo").dataset.attractionId = String(
+          data.attraction?.id || "",
+        );
 
         const totalPriceEl = document.querySelector("#total-price");
         if (totalPriceEl) totalPriceEl.textContent = String(data.price ?? "");
+        const timeEl = document.querySelector("#time");
+        if (timeEl) {
+          if (data.time === "morning") timeEl.textContent = "上半天";
+          else if (data.time === "afternoon") timeEl.textContent = "下半天";
+          else timeEl.textContent = data.time || "";
+        }
       }
 
       function setText(selector, text) {
@@ -617,57 +858,51 @@
           }
         });
       }
-
-      // submit
-      function initPaymentForm() {
-        const form = document.querySelector("#payment-form");
-        if (!form) return;
-
-        form.addEventListener("submit", (e) => {
-          e.preventDefault();
-
-          const phone = document.querySelector("#contact-phone")?.value.trim();
-          const cardExp = document.querySelector("#card-exp")?.value.trim();
-          const cardCvv = document.querySelector("#card-cvv")?.value.trim();
-
-          if (!phone) {
-            alert("請輸入手機號碼");
-            return;
-          }
-          if (!isValidCardExp(cardExp)) {
-            alert("過期時間格式不正確，請輸入 MM/YY");
-            return;
-          }
-          if (!cardCvv || !/^\d{3,4}$/.test(cardCvv)) {
-            alert("CVV 格式不正確");
-            return;
-          }
-        });
+    </script>
+    <script>
+      function setFormGroupToError(selector) {
+        const el = document.querySelector(selector);
+        if (!el) return;
+        el.classList.add("has-error");
+        el.classList.remove("has-success");
       }
 
-      function initCardExpFormatter() {
-        const exp = document.querySelector("#card-exp");
-        if (!exp) return;
-
-        exp.addEventListener("input", () => {
-          let v = exp.value.replace(/\D/g, "").slice(0, 4); // MMYY
-          if (v.length >= 3) v = v.slice(0, 2) + "/" + v.slice(2);
-          exp.value = v;
-        });
-
-        exp.addEventListener("blur", () => {
-          const v = exp.value.trim();
-          if (v && !isValidCardExp(v)) {
-            exp.value = "";
-          }
-        });
+      function setFormGroupToSuccess(selector) {
+        const el = document.querySelector(selector);
+        if (!el) return;
+        el.classList.remove("has-error");
+        el.classList.add("has-success");
       }
 
-      function isValidCardExp(v) {
-        // MM/YY
-        if (!/^\d{2}\/\d{2}$/.test(v)) return false;
-        const mm = Number(v.slice(0, 2));
-        return mm >= 1 && mm <= 12;
+      function setFormGroupToNormal(selector) {
+        const el = document.querySelector(selector);
+        if (!el) return;
+        el.classList.remove("has-error");
+        el.classList.remove("has-success");
+      }
+
+      function forceBlurIos() {
+        if (!isIos()) return;
+        const input = document.createElement("input");
+        input.setAttribute("type", "text");
+        // Insert to active element to ensure scroll lands somewhere relevant
+        document.activeElement && document.activeElement.prepend(input);
+        input.focus();
+        input.parentNode && input.parentNode.removeChild(input);
+      }
+
+      function isIos() {
+        return /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+      }
+
+      function getTokenOrRedirect() {
+        const token = localStorage.getItem("token");
+        if (!token) {
+          alert("請先登入");
+          window.location.href = "/";
+          return null;
+        }
+        return token;
       }
     </script>
   </body>

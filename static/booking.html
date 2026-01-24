@@ -20,20 +20,21 @@
       您好，<span id="user-name">user</span>，待預定的行程如下：
     </div>
     <main class="main">
+      <div class="loading is-hidden" id="loading" aria-hidden="true">
+        <div class="loading__spinner" aria-label="Loading"></div>
+      </div>
       <form action="" id="payment-form">
         <div class="bookinfo">
           <div class="bookinfo__info">
             <div class="info__img"></div>
             <div class="info__details bold">
               <div class="details__title">
-                台北一日遊：<span id="name">平安鐘</span>
+                台北一日遊：<span id="name">景點名稱</span>
               </div>
               <div class="details__date">
-                日期： <span class="medium" id="date">2021-04-23</span>
+                日期： <span class="medium" id="date">2000-01-01</span>
               </div>
-              <div>
-                時間： <span class="medium" id="time">早上9點到下午4點</span>
-              </div>
+              <div>時間： <span class="medium" id="time">時間</span></div>
               <div>
                 費用：
                 <span class="medium"
@@ -42,9 +43,7 @@
               </div>
               <div>
                 地點：
-                <span class="medium" id="address"
-                  >臺北市 大安區忠孝東路4段</span
-                >
+                <span class="medium" id="address">景點地址</span>
               </div>
             </div>
             <button
@@ -80,6 +79,9 @@
                   class="phonenum__input"
                   id="contact-phone"
                   name="contactPhone"
+                  inputmode="numeric"
+                  maxlength="10"
+                  placeholder="09xxxxxxxx"
                 />
               </div>
             </div>
@@ -115,6 +117,7 @@
             </div>
           </div>
         </div>
+        <div class="form-error is-hidden" id="booking-error"></div>
 
         <div class="priceinfo">
           <div class="bold">
@@ -195,14 +198,24 @@
       integrity="sha256-cwVPPHf/jIcrQKgj0jg9XvwbZmTSVpH66BodGb9Ylcg="
       crossorigin="anonymous"
     ></script>
+    <script>
+      let loadingCount = 0;
+
+      function showLoading() {
+        loadingCount++;
+        const el = document.getElementById("loading");
+        if (el) el.classList.remove("is-hidden");
+      }
+
+      function hideLoading() {
+        loadingCount = Math.max(0, loadingCount - 1);
+        const el = document.getElementById("loading");
+        if (el && loadingCount === 0) el.classList.add("is-hidden");
+      }
+    </script>
 
     <script>
       document.addEventListener("DOMContentLoaded", () => {
-        initAuthDialog();
-        initAuthStatus();
-
-        initBookingNav();
-
         initBookingPage(); // Part 5-5
         // check if TapPay SDK loaded
         if (typeof TPDirect === "undefined") {
@@ -287,11 +300,12 @@
         const form = document.getElementById("payment-form");
         if (form) {
           form.addEventListener("submit", (event) => {
+            clearBookingError();
             event.preventDefault();
             forceBlurIos();
             const tappayStatus = TPDirect.card.getTappayFieldsStatus();
             if (!tappayStatus.canGetPrime) {
-              alert("信用卡資訊尚未填寫完成或格式不正確");
+              showBookingError("信用卡資訊尚未填寫完成或格式不正確");
               return;
             }
 
@@ -317,15 +331,28 @@
                 ?.value.trim();
 
               if (!contactName) {
-                alert("請輸入聯絡姓名");
+                showBookingError("請輸入聯絡姓名");
                 return;
               }
               if (!contactEmail) {
-                alert("請輸入聯絡信箱");
+                showBookingError("請輸入聯絡信箱");
                 return;
               }
               if (!contactPhone) {
-                alert("請輸入手機號碼");
+                showBookingError("請輸入手機號碼");
+                return;
+              }
+
+              const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+              const phoneRegex = /^09\d{8}$/;
+
+              if (!emailRegex.test(contactEmail)) {
+                showBookingError("聯絡信箱格式不正確");
+                return;
+              }
+
+              if (!phoneRegex.test(contactPhone)) {
+                showBookingError("手機號碼格式不正確");
                 return;
               }
 
@@ -395,6 +422,8 @@
                 );
                 if (submitBtn) submitBtn.disabled = true;
 
+                showLoading();
+
                 const res = await fetch("/api/orders", {
                   method: "POST",
                   headers: {
@@ -408,7 +437,9 @@
                 const data = await res.json().catch(() => null);
 
                 if (!res.ok) {
-                  alert((data && data.message) || "建立訂單失敗，請稍後再試");
+                  showBookingError(
+                    (data && data.message) || "建立訂單失敗，請稍後再試",
+                  );
                   if (submitBtn) submitBtn.disabled = false;
                   return;
                 }
@@ -431,6 +462,8 @@
                   '#payment-form button[type="submit"]',
                 );
                 if (submitBtn) submitBtn.disabled = false;
+              } finally {
+                hideLoading();
               }
             });
           });
@@ -438,258 +471,6 @@
       });
     </script>
 
-    <script>
-      // Part 4-3: User Sign-In Status Checking Procedure
-      async function initAuthStatus() {
-        const loginBtn = document.querySelector("#login");
-        if (!loginBtn) return;
-
-        const token = localStorage.getItem("token");
-
-        if (!token) {
-          loginBtn.textContent = "登入/註冊";
-          return;
-        }
-
-        try {
-          const res = await fetch("/api/user/auth", {
-            method: "GET",
-            headers: {
-              Accept: "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-          });
-
-          const result = await res.json();
-
-          if (!res.ok || !result || result.data === null) {
-            localStorage.removeItem("token");
-            loginBtn.textContent = "登入/註冊";
-            return;
-          }
-
-          loginBtn.textContent = "登出系統";
-
-          const newBtn = loginBtn.cloneNode(true);
-          loginBtn.parentNode.replaceChild(newBtn, loginBtn);
-
-          newBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            signOut();
-          });
-        } catch (err) {
-          console.error("Auth status check failed:", err);
-          localStorage.removeItem("token");
-          loginBtn.textContent = "登入/註冊";
-        }
-      }
-
-      function signOut() {
-        localStorage.removeItem("token");
-        location.reload();
-      }
-    </script>
-    <script>
-      // Part 4-2: Pop-Up Dialog for User Sign Up/In
-
-      function initAuthDialog() {
-        const loginBtn = document.querySelector("#login");
-
-        const signin = document.querySelector(".signin");
-        const signup = document.querySelector(".signup");
-        const overlay = document.querySelector(".overlay");
-
-        const closeSignin = document.querySelector(".signin__closeBtn");
-        const closeSignup = document.querySelector(".signup__closeBtn");
-
-        const toSignup = document.querySelector("#toSignup");
-        const toSignin = document.querySelector("#toSignin");
-
-        if (!loginBtn || !signin || !signup) return;
-
-        const openOverlay = () => overlay.classList.add("is-open");
-        const closeOverlay = () => overlay.classList.remove("is-open");
-
-        const openSignin = () => {
-          clearAuthMsg();
-          signin.classList.add("is-open");
-          signup.classList.remove("is-open");
-          openOverlay();
-        };
-
-        const openSignup = () => {
-          clearAuthMsg();
-          signup.classList.add("is-open");
-          signin.classList.remove("is-open");
-          openOverlay();
-        };
-
-        const closeAll = () => {
-          clearAuthMsg();
-          signin.classList.remove("is-open");
-          signup.classList.remove("is-open");
-          closeOverlay();
-        };
-
-        loginBtn.addEventListener("click", (e) => {
-          e.preventDefault();
-          openSignin();
-          openOverlay();
-        });
-
-        if (closeSignin) closeSignin.addEventListener("click", closeAll);
-        if (closeSignup) closeSignup.addEventListener("click", closeAll);
-        overlay.addEventListener("click", closeAll);
-
-        if (toSignup) {
-          toSignup.addEventListener("click", (e) => {
-            e.preventDefault();
-            openSignup();
-          });
-        }
-
-        if (toSignin) {
-          toSignin.addEventListener("click", (e) => {
-            e.preventDefault();
-            openSignin();
-          });
-        }
-      }
-
-      function clearAuthMsg() {
-        const oldMsgs = document.querySelectorAll(".authmsg");
-        oldMsgs.forEach((el) => el.remove());
-      }
-
-      function showAuthMsg(target, msg) {
-        clearAuthMsg();
-
-        const box =
-          target === "signin"
-            ? document.querySelector(".signin__box")
-            : document.querySelector(".signup__box");
-
-        if (!box) return;
-
-        const msgDiv = document.createElement("div");
-        msgDiv.className = "authmsg";
-        msgDiv.textContent = msg;
-
-        const form = box.querySelector("form");
-        if (form && form.nextSibling) {
-          box.insertBefore(msgDiv, form.nextSibling);
-        } else {
-          box.appendChild(msgDiv);
-        }
-      }
-    </script>
-    <script>
-      //Part 4-4: Sign Up Procedure
-      const signupForm = document.querySelector(".signup__form");
-
-      if (signupForm) {
-        signupForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          clearAuthMsg();
-
-          const name = signupForm.up_name.value.trim();
-          const email = signupForm.up_email.value.trim();
-          const password = signupForm.up_pw.value.trim();
-
-          try {
-            const res = await fetch("/api/user", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name, email, password }),
-            });
-
-            const result = await res.json();
-
-            if (res.ok && result.ok) {
-              showAuthMsg("signup", "註冊成功");
-            } else {
-              showAuthMsg("signup", result.message || "註冊失敗");
-            }
-          } catch {
-            showAuthMsg("signup", "系統錯誤，請稍後再試");
-          }
-        });
-      }
-
-      //Part 4-5: Sign In Procedure
-      const signinForm = document.querySelector(".signin__form");
-
-      if (signinForm) {
-        signinForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          clearAuthMsg();
-
-          const email = signinForm.in_email.value.trim();
-          const password = signinForm.in_pw.value.trim();
-
-          try {
-            const res = await fetch("/api/user/auth", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email, password }),
-            });
-
-            const result = await res.json();
-
-            if (res.ok && result.token) {
-              localStorage.setItem("token", result.token);
-              location.reload();
-            } else {
-              showAuthMsg("signin", result.message || "登入失敗");
-            }
-          } catch {
-            showAuthMsg("signin", "系統錯誤，請稍後再試");
-          }
-        });
-      }
-    </script>
-    <script>
-      // Part 5-3: Booking Text in Navigation Bar
-      function initBookingNav() {
-        const bookingLink = document.querySelector("#nav-booking");
-        const loginBtn = document.querySelector("#login");
-        if (!bookingLink || !loginBtn) return;
-
-        bookingLink.addEventListener("click", async (e) => {
-          e.preventDefault();
-
-          const token = localStorage.getItem("token");
-
-          if (!token) {
-            loginBtn.click();
-            return;
-          }
-
-          try {
-            const res = await fetch("/api/user/auth", {
-              method: "GET",
-              headers: {
-                Accept: "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-            });
-
-            const result = await res.json();
-
-            if (!res.ok || !result || result.data === null) {
-              localStorage.removeItem("token");
-              loginBtn.click();
-              return;
-            }
-
-            window.location.href = "/booking";
-          } catch (err) {
-            console.error("Booking nav auth check failed:", err);
-            loginBtn.click();
-          }
-        });
-      }
-    </script>
     <script>
       // Part 5-5: Complete Booking Page
       async function initBookingPage() {
@@ -699,6 +480,8 @@
           window.location.href = "/";
           return;
         }
+
+        showLoading();
 
         let user = null;
         try {
@@ -764,6 +547,8 @@
         } catch (err) {
           console.error("Fetch booking failed:", err);
           renderNoBooking();
+        } finally {
+          hideLoading(); //
         }
       }
 
@@ -829,6 +614,8 @@
             return;
           }
 
+          showLoading();
+
           try {
             const res = await fetch("/api/booking", {
               method: "DELETE",
@@ -855,6 +642,8 @@
           } catch (err) {
             console.error("Delete booking failed:", err);
             alert("系統錯誤，請稍後再試");
+          } finally {
+            hideLoading(); //
           }
         });
       }
@@ -905,5 +694,21 @@
         return token;
       }
     </script>
+    <script>
+      function showBookingError(message) {
+        const el = document.getElementById("booking-error");
+        if (!el) return;
+        el.textContent = message;
+        el.classList.remove("is-hidden");
+      }
+
+      function clearBookingError() {
+        const el = document.getElementById("booking-error");
+        if (!el) return;
+        el.textContent = "";
+        el.classList.add("is-hidden");
+      }
+    </script>
+    <script src="/static/auth.js"></script>
   </body>
 </html>

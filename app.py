@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
 from datetime import datetime, timedelta, timezone
+from datetime import date as Date
 import jwt
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jwt.exceptions import InvalidTokenError
@@ -18,9 +19,15 @@ from datetime import date as Date
 import random
 import httpx
 
-TAPPAY_PARTNER_KEY = "partner_Tz9e1KNqzhFb2W1aJaAgR2k99p0XSJv8HbiDmOq3PNlQbnNsW4wXvNg8"
-TAPPAY_MERCHANT_ID = "icpay_CTBC"
-TAPPAY_ENV = "sandbox"
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# TapPay
+TAPPAY_PARTNER_KEY = os.getenv("TAPPAY_PARTNER_KEY")
+TAPPAY_MERCHANT_ID = os.getenv("TAPPAY_MERCHANT_ID")
+TAPPAY_ENV = os.getenv("TAPPAY_ENV", "sandbox")
 
 TAPPAY_PAY_BY_PRIME_URL = (
     "https://sandbox.tappaysdk.com/tpc/payment/pay-by-prime"
@@ -28,24 +35,28 @@ TAPPAY_PAY_BY_PRIME_URL = (
     else "https://prod.tappaysdk.com/tpc/payment/pay-by-prime"
 )
 
+# JWT
+SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+ACCESS_TOKEN_EXPIRE_DAYS = int(os.getenv("ACCESS_TOKEN_EXPIRE_DAYS", "7"))
+
+
+
 def gen_order_number() -> str:
     ts = datetime.now().strftime("%Y%m%d%H%M%S")
     rnd = f"{random.randint(0, 999999):06d}"
     return ts + rnd
 
 
-SECRET_KEY = "7055ee2f868069730fb6f4e9feb28b80715528b9dcf56e2c799781f728086f92"
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_DAYS = 7
 
 class SignUpIn(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1)
     email: EmailStr
     password: str
 
 class SignIn(BaseModel):
     email: EmailStr
-    password: str
+    password: str  = Field(..., min_length=6)
 
 class TokenResponse(BaseModel):
     token: str
@@ -63,7 +74,7 @@ class BookingCreate(BaseModel):
 
 # 6-3
 class OrderAttraction(BaseModel):
-    id: int
+    id: int 
     name: str
     address: str
     image: str
@@ -74,9 +85,9 @@ class OrderTrip(BaseModel):
     time: str
 
 class OrderContact(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1)
     email: EmailStr
-    phone: str
+    phone: str = Field(..., pattern=r"^09\d{8}$")
 
 class OrderInfo(BaseModel):
     price: int = Field(..., ge=0)
@@ -101,18 +112,21 @@ from mysql.connector import pooling
 from mysql.connector import Error
 
 dbconfig = {
-  "host":"localhost",
-  "user":"appuser",
-  "password":"apppasword",
-  "database":"tpidaytrip",
+    "host": os.getenv("MYSQL_HOST", "localhost"),
+    "user": os.getenv("MYSQL_USER"),
+    "password": os.getenv("MYSQL_PASSWORD"),
+    "database": os.getenv("MYSQL_DATABASE"),
 }
+
+
 
 cnxpool = mysql.connector.pooling.MySQLConnectionPool(
     pool_name="mypool",
-    pool_size=10,
+    pool_size=int(os.getenv("MYSQL_POOL_SIZE", "10")),
     pool_reset_session=True,
     **dbconfig
 )
+
 
 
 # Static Pages (Never Modify Code in this Block)
@@ -716,6 +730,9 @@ async def create_or_replace_booking(
 ):
     if not current_user:
         raise HTTPException(status_code=403, detail="未登入系統，拒絕存取")
+
+    if payload.date < Date.today():
+        raise HTTPException(status_code=400, detail="不可選擇過去日期")
 
     if payload.time not in ("morning", "afternoon"):
         raise HTTPException(status_code=400, detail="預定時間欄位不正確")

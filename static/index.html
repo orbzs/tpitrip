@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -9,7 +9,7 @@
   <body>
     <header>
       <div class="nav">
-        <div class="nav__title">台北一日遊</div>
+        <a class="nav__title" href="/">台北一日遊</a>
         <div class="nav__login">
           <a href="#" id="nav-booking">預定行程</a>
           <a class="links__link medium" href="#" id="login">登入/註冊</a>
@@ -49,6 +49,9 @@
       </div>
     </header>
     <main>
+      <div class="loading is-hidden" id="loading" aria-hidden="true">
+        <div class="loading__spinner" aria-label="Loading"></div>
+      </div>
       <div class="mrtlist">
         <button class="mrtlist__L"></button>
         <div class="mrtlist__mrts" id="mrtlist__mrts"></div>
@@ -58,6 +61,7 @@
       <div id="scroll-anchor"></div>
     </main>
     <footer>COPYRIGHT © 2021 台北一日遊</footer>
+
     <div class="signin">
       <div class="signin__decbar"></div>
       <div class="signin__box">
@@ -134,11 +138,42 @@
       });
     </script>
     <script>
+      // loading
+      let loadingCount = 0;
+
+      function showLoading() {
+        loadingCount++;
+        const el = document.getElementById("loading");
+        if (el) el.classList.remove("is-hidden");
+      }
+
+      function hideLoading() {
+        loadingCount = Math.max(0, loadingCount - 1);
+        const el = document.getElementById("loading");
+        if (el && loadingCount === 0) el.classList.add("is-hidden");
+      }
+
+      async function fetchJSON(url, options = {}, { loading = true } = {}) {
+        try {
+          if (loading) showLoading();
+          const res = await fetch(url, options);
+          const data = await res.json().catch(() => null);
+          return { res, data };
+        } finally {
+          if (loading) hideLoading();
+        }
+      }
+    </script>
+
+    <script>
       async function loadCategories() {
         try {
-          const res = await fetch("/api/categories");
-          const data = await res.json();
+          // const res = await fetch("/api/categories");
+          // const data = await res.json();
+          const { res, data } = await fetchJSON("/api/categories");
+          if (!res.ok) throw new Error("categories api failed");
 
+          const catListEl = document.getElementById("catlist");
           catListEl.innerHTML = "";
 
           const allLi = document.createElement("li");
@@ -147,7 +182,7 @@
           catListEl.appendChild(allLi);
 
           const categories = (data.data || []).filter(
-            (c) => typeof c === "string" && c.trim().length
+            (c) => typeof c === "string" && c.trim().length,
           );
 
           categories.forEach((c) => {
@@ -239,8 +274,12 @@
           if (state.category) params.append("category", state.category);
           if (state.keyword) params.append("keyword", state.keyword);
 
-          const res = await fetch(`/api/attractions?${params.toString()}`);
-          const data = await res.json();
+          // const res = await fetch(`/api/attractions?${params.toString()}`);
+          // const data = await res.json();
+          const { res, data } = await fetchJSON(
+            `/api/attractions?${params.toString()}`,
+          );
+          if (!res.ok) throw new Error("attractions api failed");
 
           if (reset && (!data.data || data.data.length === 0)) {
             renderNoResultMessage();
@@ -282,7 +321,7 @@
             loadAttractions();
           }
         },
-        { rootMargin: "300px" }
+        { rootMargin: "300px" },
       );
 
       observer.observe(anchor);
@@ -291,9 +330,9 @@
       loadAttractions(true);
 
       //
-      const catListEl = document.getElementById("catlist");
-      const dropdownTitle = document.querySelector("#select p");
 
+      const dropdownTitle = document.querySelector("#select p");
+      const catListEl = document.getElementById("catlist");
       catListEl.addEventListener("click", (e) => {
         if (!e.target.classList.contains("ul__cat")) return;
 
@@ -325,13 +364,15 @@
 
       async function loadMrts() {
         try {
-          const res = await fetch("/api/mrts");
-          const data = await res.json();
+          // const res = await fetch("/api/mrts");
+          // const data = await res.json();
+          const { res, data } = await fetchJSON("/api/mrts");
+          if (!res.ok) throw new Error("mrts api failed");
 
           mrtContainer.innerHTML = "";
 
           const mrts = (data.data || []).filter(
-            (name) => typeof name === "string" && name.trim().length
+            (name) => typeof name === "string" && name.trim().length,
           );
 
           mrts.forEach((name) => {
@@ -378,264 +419,8 @@
         btnRight.addEventListener("click", () => {
           mrtContainer.scrollBy({ left: getStep(), behavior: "smooth" });
         });
-
-        initAuthDialog();
-        initAuthStatus();
-
-        initBookingNav();
       });
     </script>
-    <script>
-      // Part 4-3: User Sign-In Status Checking Procedure
-      async function initAuthStatus() {
-        const loginBtn = document.querySelector("#login");
-        if (!loginBtn) return;
-
-        const token = localStorage.getItem("token");
-
-        if (!token) {
-          loginBtn.textContent = "登入/註冊";
-          return;
-        }
-
-        try {
-          const res = await fetch("/api/user/auth", {
-            method: "GET",
-            headers: {
-              Accept: "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-          });
-
-          const result = await res.json();
-
-          if (!res.ok || !result || result.data === null) {
-            localStorage.removeItem("token");
-            loginBtn.textContent = "登入/註冊";
-            return;
-          }
-
-          loginBtn.textContent = "登出系統";
-
-          const newBtn = loginBtn.cloneNode(true);
-          loginBtn.parentNode.replaceChild(newBtn, loginBtn);
-
-          newBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            signOut();
-          });
-        } catch (err) {
-          console.error("Auth status check failed:", err);
-          localStorage.removeItem("token");
-          loginBtn.textContent = "登入/註冊";
-        }
-      }
-
-      function signOut() {
-        localStorage.removeItem("token");
-        location.reload();
-      }
-    </script>
-    <script>
-      // Part 4-2: Pop-Up Dialog for User Sign Up/In
-
-      function initAuthDialog() {
-        const loginBtn = document.querySelector("#login");
-
-        const signin = document.querySelector(".signin");
-        const signup = document.querySelector(".signup");
-        const overlay = document.querySelector(".overlay");
-
-        const closeSignin = document.querySelector(".signin__closeBtn");
-        const closeSignup = document.querySelector(".signup__closeBtn");
-
-        const toSignup = document.querySelector("#toSignup");
-        const toSignin = document.querySelector("#toSignin");
-
-        if (!loginBtn || !signin || !signup) return;
-
-        const openOverlay = () => overlay.classList.add("is-open");
-        const closeOverlay = () => overlay.classList.remove("is-open");
-
-        const openSignin = () => {
-          clearAuthMsg();
-          signin.classList.add("is-open");
-          signup.classList.remove("is-open");
-          openOverlay();
-        };
-
-        const openSignup = () => {
-          clearAuthMsg();
-          signup.classList.add("is-open");
-          signin.classList.remove("is-open");
-          openOverlay();
-        };
-
-        const closeAll = () => {
-          clearAuthMsg();
-          signin.classList.remove("is-open");
-          signup.classList.remove("is-open");
-          closeOverlay();
-        };
-
-        loginBtn.addEventListener("click", (e) => {
-          e.preventDefault();
-          openSignin();
-          openOverlay();
-        });
-
-        if (closeSignin) closeSignin.addEventListener("click", closeAll);
-        if (closeSignup) closeSignup.addEventListener("click", closeAll);
-        overlay.addEventListener("click", closeAll);
-
-        if (toSignup) {
-          toSignup.addEventListener("click", (e) => {
-            e.preventDefault();
-            openSignup();
-          });
-        }
-
-        if (toSignin) {
-          toSignin.addEventListener("click", (e) => {
-            e.preventDefault();
-            openSignin();
-          });
-        }
-      }
-
-      function clearAuthMsg() {
-        const oldMsgs = document.querySelectorAll(".authmsg");
-        oldMsgs.forEach((el) => el.remove());
-      }
-
-      function showAuthMsg(target, msg) {
-        clearAuthMsg();
-
-        const box =
-          target === "signin"
-            ? document.querySelector(".signin__box")
-            : document.querySelector(".signup__box");
-
-        if (!box) return;
-
-        const msgDiv = document.createElement("div");
-        msgDiv.className = "authmsg";
-        msgDiv.textContent = msg;
-
-        const form = box.querySelector("form");
-        if (form && form.nextSibling) {
-          box.insertBefore(msgDiv, form.nextSibling);
-        } else {
-          box.appendChild(msgDiv);
-        }
-      }
-    </script>
-    <script>
-      //Part 4-4: Sign Up Procedure
-      const signupForm = document.querySelector(".signup__form");
-
-      if (signupForm) {
-        signupForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          clearAuthMsg();
-
-          const name = signupForm.up_name.value.trim();
-          const email = signupForm.up_email.value.trim();
-          const password = signupForm.up_pw.value.trim();
-
-          try {
-            const res = await fetch("/api/user", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name, email, password }),
-            });
-
-            const result = await res.json();
-
-            if (res.ok && result.ok) {
-              showAuthMsg("signup", "註冊成功");
-            } else {
-              showAuthMsg("signup", result.message || "註冊失敗");
-            }
-          } catch {
-            showAuthMsg("signup", "系統錯誤，請稍後再試");
-          }
-        });
-      }
-
-      //Part 4-5: Sign In Procedure
-      const signinForm = document.querySelector(".signin__form");
-
-      if (signinForm) {
-        signinForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          clearAuthMsg();
-
-          const email = signinForm.in_email.value.trim();
-          const password = signinForm.in_pw.value.trim();
-
-          try {
-            const res = await fetch("/api/user/auth", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email, password }),
-            });
-
-            const result = await res.json();
-
-            if (res.ok && result.token) {
-              localStorage.setItem("token", result.token);
-              location.reload();
-            } else {
-              showAuthMsg("signin", result.message || "登入失敗");
-            }
-          } catch {
-            showAuthMsg("signin", "系統錯誤，請稍後再試");
-          }
-        });
-      }
-    </script>
-    <script>
-      // Part 5-3: Booking Text in Navigation Bar
-      function initBookingNav() {
-        const bookingLink = document.querySelector("#nav-booking");
-        const loginBtn = document.querySelector("#login");
-        if (!bookingLink || !loginBtn) return;
-
-        bookingLink.addEventListener("click", async (e) => {
-          e.preventDefault();
-
-          const token = localStorage.getItem("token");
-
-          if (!token) {
-            loginBtn.click();
-            return;
-          }
-
-          try {
-            const res = await fetch("/api/user/auth", {
-              method: "GET",
-              headers: {
-                Accept: "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-            });
-
-            const result = await res.json();
-
-            if (!res.ok || !result || result.data === null) {
-              localStorage.removeItem("token");
-              loginBtn.click();
-              return;
-            }
-
-            window.location.href = "/booking";
-          } catch (err) {
-            console.error("Booking nav auth check failed:", err);
-            loginBtn.click();
-          }
-        });
-      }
-    </script>
+    <script src="/static/auth.js"></script>
   </body>
 </html>

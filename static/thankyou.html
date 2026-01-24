@@ -1,11 +1,150 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Thank You</title>
-</head>
-<body>
-  
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thank You</title>
+    <link rel="stylesheet" href="/static/booking.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="nav">
+        <a class="nav__title bold" href="/">台北一日遊</a>
+        <div class="nav__links">
+          <a class="links__link medium" href="#" id="nav-booking">預定行程</a>
+          <a class="links__link medium" href="#" id="login">登入/註冊</a>
+        </div>
+      </div>
+    </header>
+    <div class="order-number">
+      <div class="order-number__result bold">
+        行程預定成功
+        <br />
+        您的訂單編號如下
+      </div>
+      <div class="order-number__num" id="order_number"></div>
+      <div>請記住此編號，或到會員中心查詢歷史紀錄</div>
+    </div>
+    <footer class="footer bold">COPYRIGHT © 2021 台北一日遊</footer>
+
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        initThankyouPage();
+      });
+
+      async function initThankyouPage() {
+        console.log("thankyou search:", window.location.search);
+        const orderNumber = new URLSearchParams(window.location.search).get(
+          "number",
+        );
+
+        const numEl = document.querySelector("#order_number");
+        const resultEl = document.querySelector(".order-number__result");
+
+        if (!orderNumber) {
+          if (resultEl) {
+            resultEl.innerHTML = `找不到訂單編號<br />請回到預定頁重新操作`;
+          }
+          if (numEl) numEl.textContent = "";
+          return;
+        }
+
+        // #order_number
+        if (numEl) numEl.textContent = orderNumber;
+
+        const token = localStorage.getItem("token");
+        console.log("has token:", !!token);
+        if (!token) {
+          if (resultEl) {
+            resultEl.innerHTML = `已取得訂單編號<br />請先登入以確認付款結果`;
+          }
+          return;
+        }
+
+        try {
+          const res = await fetch(
+            `/api/order/${encodeURIComponent(orderNumber)}`,
+            {
+              method: "GET",
+              headers: {
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+            },
+          );
+
+          const data = await res.json().catch(() => null);
+          console.log("order api status:", res.status, "data:", data);
+
+          if (!res.ok) {
+            if (resultEl) {
+              resultEl.innerHTML = `訂單查詢失敗<br />請稍後到會員中心查詢`;
+            }
+            return;
+          }
+
+          const status = data?.data?.status; // status 1=PAIED、0=UNPAIED
+          console.log("order status:", status);
+
+          if (status === 1) {
+            if (resultEl) {
+              resultEl.innerHTML = `行程預定成功<br />您的訂單編號如下`;
+            }
+          } else {
+            if (resultEl) {
+              resultEl.innerHTML = `行程預定失敗<br />您的訂單編號如下`;
+            }
+          }
+        } catch (err) {
+          console.error("GET /api/order failed:", err);
+          if (resultEl) {
+            resultEl.innerHTML = `訂單查詢失敗<br />請稍後到會員中心查詢`;
+          }
+        }
+      }
+    </script>
+    <script>
+      // Part 5-3: Booking Text in Navigation Bar
+      function initBookingNav() {
+        const bookingLink = document.querySelector("#nav-booking");
+        const loginBtn = document.querySelector("#login");
+        if (!bookingLink || !loginBtn) return;
+
+        bookingLink.addEventListener("click", async (e) => {
+          e.preventDefault();
+
+          const token = localStorage.getItem("token");
+
+          if (!token) {
+            loginBtn.click();
+            return;
+          }
+
+          try {
+            const res = await fetch("/api/user/auth", {
+              method: "GET",
+              headers: {
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+            });
+
+            const result = await res.json();
+
+            if (!res.ok || !result || result.data === null) {
+              localStorage.removeItem("token");
+              loginBtn.click();
+              return;
+            }
+
+            window.location.href = "/booking";
+          } catch (err) {
+            console.error("Booking nav auth check failed:", err);
+            loginBtn.click();
+          }
+        });
+      }
+    </script>
+    <script src="/static/auth.js"></script>
+  </body>
 </html>

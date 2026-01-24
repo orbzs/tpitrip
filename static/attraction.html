@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -26,10 +26,10 @@
         </div>
         <div class="sec1__book">
           <div class="book__info">
-            <div class="info__name bold" id="name">平安鐘</div>
+            <div class="info__name bold" id="name">景點名稱</div>
             <div class="info__details medium">
-              <span class="details__cat" id="category">公共藝術</span> at
-              <span class="details__mrt" id="mrt">忠孝復興</span>
+              <span class="details__cat" id="category">景點分類</span> at
+              <span class="details__mrt" id="mrt">捷運站名</span>
             </div>
             <div class="book__card">
               <div class="card__title bold">訂購導覽行程</div>
@@ -38,7 +38,12 @@
               </div>
               <form class="card__form bold">
                 <div class="form__date">
-                  選擇日期：<input type="date" class="date__input" />
+                  選擇日期：<input
+                    type="date"
+                    class="date__input"
+                    id="trip-date"
+                  />
+                  <span class="field-msg is-hidden" id="date-msg"></span>
                 </div>
                 <div class="form__time">
                   選擇時間：
@@ -49,7 +54,9 @@
                       id="morning"
                       class="time__item__radio"
                       checked
-                    /><label for="morning" class="medium">上半天</label>
+                    /><label for="morning" class="time__item__t medium"
+                      >上半天</label
+                    >
                   </div>
                   <div class="time__item">
                     <input
@@ -57,7 +64,9 @@
                       name="time"
                       id="afternoon"
                       class="time__item__radio"
-                    /><label for="afternoon" class="medium">下半天</label>
+                    /><label for="afternoon" class="time__item__t medium"
+                      >下半天</label
+                    >
                   </div>
                 </div>
                 <div class="form__price">
@@ -70,22 +79,14 @@
         </div>
       </div>
       <div class="sec2">
-        <div class="sec2__description" id="description">
-          平安鐘祈求大家的平安，這是為了紀念921地震週年的設計，在喧鬧的廣場上每個小時鳴鐘，保佑平安，祈禱臺灣不會再發生這樣的天災。雙手合十加上108個黃色的琉璃乳丁，隨著緩緩流下的水，在底下的一個小噴泉噴出。雙手合十的意義，一個是祈福，一個是包容，教我們要包容這樣的改變，撫平這樣的傷口。下面的水緩緩流出，代表著人的生命力是不斷地延續下去。緩緩地鐘聲，卻帶來心中的寧靜。
-          這個平安鐘是由建築師姚仁喜與琉璃創作家王俠軍共同設計，長6公尺、寬5公尺，以鑄銅製成，由法鼓山文教基金會全額出資。平安鐘點綴都市景觀，不時提醒大家，面對刻骨銘心的災難痛苦，更應該有謙卑的一顆心。
-        </div>
+        <div class="sec2__description" id="description">景點介紹</div>
         <div class="sec2__address">
           <div class="address__title bold">景點地址：</div>
-          <div class="address__address" id="address">
-            臺北市 大安區忠孝東路4段
-          </div>
+          <div class="address__address" id="address">景點地址</div>
         </div>
         <div class="sec2__direction">
           <div class="direction__title bold">交通方式：</div>
-          <div class="direction__direction" id="direction">
-            捷運站名：忠孝復興站4號出口1.公車：204、212、212直、232、232副、262、262(區間)、278、299、521、605、605(副)、605(新台五線)、667、903、忠孝新幹線至頂好市場站
-            2.車位：太平洋崇光百貨地下停車場或市民大道附近地下停車場
-          </div>
+          <div class="direction__direction" id="direction">交通方式</div>
         </div>
       </div>
     </main>
@@ -151,7 +152,7 @@
       </div>
     </div>
     <div class="overlay" id="overlay"></div>
-
+    <script src="/static/auth.js"></script>
     <script>
       // Part 3-2: Fetch Attraction API
       document.addEventListener("DOMContentLoaded", () => {
@@ -163,12 +164,8 @@
         fetchAttractionAndRender(attractionId);
         initTimeSelectionPricing();
 
-        initAuthDialog();
-        initAuthStatus();
-
-        initBookingNav();
-
-        initCreateBooking();
+        const validateDate = initDateValidation();
+        initCreateBooking(validateDate);
       });
 
       function getAttractionIdFromPath() {
@@ -369,261 +366,10 @@
         updatePrice();
       }
     </script>
-    <script>
-      // Part 4-3: User Sign-In Status Checking Procedure
-      async function initAuthStatus() {
-        const loginBtn = document.querySelector("#login");
-        if (!loginBtn) return;
 
-        const token = localStorage.getItem("token");
-
-        if (!token) {
-          loginBtn.textContent = "登入/註冊";
-          return;
-        }
-
-        try {
-          const res = await fetch("/api/user/auth", {
-            method: "GET",
-            headers: {
-              Accept: "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-          });
-
-          const result = await res.json();
-
-          if (!res.ok || !result || result.data === null) {
-            localStorage.removeItem("token");
-            loginBtn.textContent = "登入/註冊";
-            return;
-          }
-
-          loginBtn.textContent = "登出系統";
-
-          const newBtn = loginBtn.cloneNode(true);
-          loginBtn.parentNode.replaceChild(newBtn, loginBtn);
-
-          newBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            signOut();
-          });
-        } catch (err) {
-          console.error("Auth status check failed:", err);
-          localStorage.removeItem("token");
-          loginBtn.textContent = "登入/註冊";
-        }
-      }
-
-      function signOut() {
-        localStorage.removeItem("token");
-        location.reload();
-      }
-    </script>
-    <script>
-      // Part 4-2: Pop-Up Dialog for User Sign Up/In
-
-      function initAuthDialog() {
-        const loginBtn = document.querySelector("#login");
-
-        const signin = document.querySelector(".signin");
-        const signup = document.querySelector(".signup");
-        const overlay = document.querySelector(".overlay");
-
-        const closeSignin = document.querySelector(".signin__closeBtn");
-        const closeSignup = document.querySelector(".signup__closeBtn");
-
-        const toSignup = document.querySelector("#toSignup");
-        const toSignin = document.querySelector("#toSignin");
-
-        if (!loginBtn || !signin || !signup) return;
-
-        const openOverlay = () => overlay.classList.add("is-open");
-        const closeOverlay = () => overlay.classList.remove("is-open");
-
-        const openSignin = () => {
-          clearAuthMsg();
-          signin.classList.add("is-open");
-          signup.classList.remove("is-open");
-          openOverlay();
-        };
-
-        const openSignup = () => {
-          clearAuthMsg();
-          signup.classList.add("is-open");
-          signin.classList.remove("is-open");
-          openOverlay();
-        };
-
-        const closeAll = () => {
-          clearAuthMsg();
-          signin.classList.remove("is-open");
-          signup.classList.remove("is-open");
-          closeOverlay();
-        };
-
-        loginBtn.addEventListener("click", (e) => {
-          e.preventDefault();
-          openSignin();
-          openOverlay();
-        });
-
-        if (closeSignin) closeSignin.addEventListener("click", closeAll);
-        if (closeSignup) closeSignup.addEventListener("click", closeAll);
-        overlay.addEventListener("click", closeAll);
-
-        if (toSignup) {
-          toSignup.addEventListener("click", (e) => {
-            e.preventDefault();
-            openSignup();
-          });
-        }
-
-        if (toSignin) {
-          toSignin.addEventListener("click", (e) => {
-            e.preventDefault();
-            openSignin();
-          });
-        }
-      }
-
-      function clearAuthMsg() {
-        const oldMsgs = document.querySelectorAll(".authmsg");
-        oldMsgs.forEach((el) => el.remove());
-      }
-
-      function showAuthMsg(target, msg) {
-        clearAuthMsg();
-
-        const box =
-          target === "signin"
-            ? document.querySelector(".signin__box")
-            : document.querySelector(".signup__box");
-
-        if (!box) return;
-
-        const msgDiv = document.createElement("div");
-        msgDiv.className = "authmsg";
-        msgDiv.textContent = msg;
-
-        const form = box.querySelector("form");
-        if (form && form.nextSibling) {
-          box.insertBefore(msgDiv, form.nextSibling);
-        } else {
-          box.appendChild(msgDiv);
-        }
-      }
-    </script>
-    <script>
-      //Part 4-4: Sign Up Procedure
-      const signupForm = document.querySelector(".signup__form");
-
-      if (signupForm) {
-        signupForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          clearAuthMsg();
-
-          const name = signupForm.up_name.value.trim();
-          const email = signupForm.up_email.value.trim();
-          const password = signupForm.up_pw.value.trim();
-
-          try {
-            const res = await fetch("/api/user", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name, email, password }),
-            });
-
-            const result = await res.json();
-
-            if (res.ok && result.ok) {
-              showAuthMsg("signup", "註冊成功");
-            } else {
-              showAuthMsg("signup", result.message || "註冊失敗");
-            }
-          } catch {
-            showAuthMsg("signup", "系統錯誤，請稍後再試");
-          }
-        });
-      }
-
-      //Part 4-5: Sign In Procedure
-      const signinForm = document.querySelector(".signin__form");
-
-      if (signinForm) {
-        signinForm.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          clearAuthMsg();
-
-          const email = signinForm.in_email.value.trim();
-          const password = signinForm.in_pw.value.trim();
-
-          try {
-            const res = await fetch("/api/user/auth", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email, password }),
-            });
-
-            const result = await res.json();
-
-            if (res.ok && result.token) {
-              localStorage.setItem("token", result.token);
-              location.reload();
-            } else {
-              showAuthMsg("signin", result.message || "登入失敗");
-            }
-          } catch {
-            showAuthMsg("signin", "系統錯誤，請稍後再試");
-          }
-        });
-      }
-    </script>
-    <script>
-      // Part 5-3: Booking Text in Navigation Bar
-      function initBookingNav() {
-        const bookingLink = document.querySelector("#nav-booking");
-        const loginBtn = document.querySelector("#login");
-        if (!bookingLink || !loginBtn) return;
-
-        bookingLink.addEventListener("click", async (e) => {
-          e.preventDefault();
-
-          const token = localStorage.getItem("token");
-
-          if (!token) {
-            loginBtn.click();
-            return;
-          }
-
-          try {
-            const res = await fetch("/api/user/auth", {
-              method: "GET",
-              headers: {
-                Accept: "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-            });
-
-            const result = await res.json();
-
-            if (!res.ok || !result || result.data === null) {
-              localStorage.removeItem("token");
-              loginBtn.click();
-              return;
-            }
-
-            window.location.href = "/booking";
-          } catch (err) {
-            console.error("Booking nav auth check failed:", err);
-            loginBtn.click();
-          }
-        });
-      }
-    </script>
     <script>
       // Part 5-4: Create a Booking
-      function initCreateBooking() {
+      function initCreateBooking(validateDate) {
         const form = document.querySelector(".card__form");
         const loginBtn = document.querySelector("#login");
         const dateInput = document.querySelector(".date__input");
@@ -655,10 +401,23 @@
           }
 
           const date = (dateInput.value || "").trim();
-          if (!date) {
-            alert("請選擇日期");
+          if (!validateDate || !validateDate()) {
             return;
           }
+          // if (!date) {
+          //   alert("請選擇日期");
+          //   return;
+          // }
+
+          // const msgEl = document.getElementById("date-msg");
+          // const selected = new Date(date + "T00:00:00");
+          // const today = new Date();
+          // today.setHours(0, 0, 0, 0);
+
+          // if (selected < today) {
+          //   if (msgEl) msgEl.classList.remove("is-hidden");
+          //   return;
+          // }
 
           const time = morningRadio.checked ? "morning" : "afternoon";
 
@@ -699,6 +458,74 @@
             alert("系統錯誤，請稍後再試");
           }
         });
+      }
+    </script>
+    <script>
+      function initDateValidation() {
+        const dateInput = document.getElementById("trip-date");
+        const msgEl = document.getElementById("date-msg");
+        if (!dateInput || !msgEl) return;
+
+        let hasSubmitted = false;
+
+        //
+        dateInput.min = toYMD(new Date());
+
+        const validateDate = () => {
+          const value = dateInput.value;
+
+          //
+          if (!hasSubmitted) {
+            msgEl.classList.add("is-hidden");
+            msgEl.textContent = "";
+            return true;
+          }
+
+          //
+          if (!value) {
+            msgEl.textContent = "請選擇日期";
+            msgEl.classList.remove("is-hidden");
+            return false;
+          }
+
+          //
+          const selected = new Date(value + "T00:00:00");
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+
+          if (selected < today) {
+            msgEl.textContent = "不可選擇過去日期";
+            msgEl.classList.remove("is-hidden");
+            return false;
+          }
+
+          //
+          msgEl.classList.add("is-hidden");
+          msgEl.textContent = "";
+          return true;
+        };
+        // validate after button clicked
+        dateInput.addEventListener("change", validateDate);
+        dateInput.addEventListener("input", validateDate);
+
+        // for submit
+        return () => {
+          hasSubmitted = true;
+          return validateDate();
+        };
+
+        dateInput.addEventListener("change", validateDate);
+        dateInput.addEventListener("input", validateDate);
+
+        // for submit
+        return validateDate;
+      }
+
+      function toYMD(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
       }
     </script>
   </body>
